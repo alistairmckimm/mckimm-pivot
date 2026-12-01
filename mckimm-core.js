@@ -312,11 +312,11 @@ const TEMPLATES = [
       {id:"attachments", title:"Form Attachments", fields:[
         {id:"attachments", label:"Add PDF", type:"photos", accept:"image/*,application/pdf"}
       ]},
-      /* Rockwell Road rule (Al, 8 Nov 2026): every operator signs off at the end of the day that at least 3 photos
+      /* Photo rule (Al, 8 Nov 2026 for Rockwell Road; extended 1 Dec 2026 to every job): every operator signs off at the end of the day that at least 3 photos
          of the day's work are attached. The signature itself refuses to lock until 3 photos are in progress_photos. */
       {id:"eod", title:"End-of-Day Sign-Off", fields:[
-        {id:"eod_photo_rule", label:"", type:"photoRule", photoField:"progress_photos", min:3, showIf:{field:"project_location", equals:"Rockwell Road Intersection, Berridale"}},
-        {id:"eod_signature", label:"End-of-day sign-off — I took at least 3 photos of today's work, they are attached above, and I have said what I did today", type:"signature", requiresPhotos:{field:"progress_photos", min:3}, requiresText:{field:"shift_activities", minChars:30, message:"Add what you did today first: tap the microphone under Shift Activities and talk"}, showIf:{field:"project_location", equals:"Rockwell Road Intersection, Berridale"}}
+        {id:"eod_photo_rule", label:"", type:"photoRule", photoField:"progress_photos", min:3},
+        {id:"eod_signature", label:"End-of-day sign-off — I took at least 3 photos of today's work, they are attached above, and I have said what I did today", type:"signature", requiresPhotos:{field:"progress_photos", min:3}, requiresText:{field:"shift_activities", minChars:30, message:"Add what you did today first: tap the microphone under Shift Activities and talk"}}
       ]}
     ]
   },
