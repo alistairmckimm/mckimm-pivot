@@ -207,7 +207,7 @@
         { id:"doc", title:"Timekeeping and McKimm Field Use", fields:[
           N("p_hdr", "info", "<p><strong>McKimm Civil Pty Ltd</strong> &nbsp;|&nbsp; Doc: <strong>" + TIME_ID + "</strong> &nbsp;|&nbsp; Version 1 &nbsp;|&nbsp; Owner: Alistair McKimm</p>"),
           N("p_job", "danger", "<h4>1. Your timesheet is your job</h4><p><strong>It is your job to fill in your timesheet correctly, every day you work.</strong> Your pay is worked out from your timesheet. If your timesheet is missing, late or wrong, the pay for those hours is held until it has been checked and corrected, and is then paid in the next pay run. Your pay is late because of it, so do it properly, on the day.</p>"),
-          N("p_what", "info", "<h4>2. What goes on it, every day</h4><ul><li>Your <strong>start time</strong>, your <strong>lunch</strong> start and finish, and your <strong>finish time</strong>.</li><li>A <strong>self-photo when you start</strong> and a <strong>self-photo when you finish</strong>. The app stamps each photo with the date and time.</li><li>Every <strong>job or location</strong> you worked on and the <strong>hours</strong> at each.</li><li>A short <strong>summary of what you did</strong> (tap the microphone and talk), and photos of the work where asked.</li><li>Your <strong>signature</strong> at the bottom to say it is correct.</li></ul>"),
+          N("p_what", "info", "<h4>2. What goes on it, every day</h4><ul><li>Your <strong>start time</strong>, your <strong>lunch</strong> start and finish, and your <strong>finish time</strong>.</li><li>A <strong>photo of yourself when you arrive on site</strong> and a <strong>photo of yourself when you leave</strong>, taken with the camera. They are your proof that you arrived and left. The app stamps each photo with the date, time and your name.</li><li>At least <strong>3 photos of the work you did</strong> that day.</li><li>Every <strong>job or location</strong> you worked on and the <strong>hours</strong> at each.</li><li>A short <strong>summary of what you did</strong> (tap the microphone and talk), and photos of the work where asked.</li><li>Your <strong>signature</strong> at the bottom to say it is correct.</li></ul>"),
           N("p_when", "info", "<h4>3. When and how</h4><ul><li>Fill it in <strong>on the day you work it</strong>, before you go home. Do not leave it for later in the week.</li><li>Only record <strong>your own hours, and only hours you actually worked</strong>. Never fill in a timesheet for someone else.</li><li>More than 8 ordinary hours in a day, or more than 38 in a week, needs Al's approval first.</li></ul>"),
           N("p_fix", "warning", "<h4>4. If you forget or get it wrong</h4><p>Tell Al as soon as you notice, the same day if you can. Al will check the hours and correct the record. Repeated missed or incorrect timesheets lead to a reminder, then a written warning, then further action.</p>"),
           N("p_rec", "info", "<h4>5. What the app records</h4><p>McKimm Field records what you enter, the time you entered it, and your clock-in and clock-off photos. It does <strong>not</strong> track your location. You will be given at least 14 days' written notice before any location tracking is ever started.</p>"),
@@ -271,6 +271,42 @@
   if (typeof pullSyncedForms === "function") {
     const origPull = pullSyncedForms;
     window.pullSyncedForms = function(){ try { recordSops(); } catch(e){} return origPull.apply(this, arguments); };
+  }
+
+
+  /* ---------- Timesheet evidence (added 1 Dec 2026) ----------
+     Al: we need evidence of each person arriving on site and leaving site, and at least three photos of what they did.
+     The arrival and leaving photos must be taken with the camera (no gallery), and the timesheet will not sign
+     without: 1 arrival photo, 1 leaving photo, 3 photos of the work, plus the written summary it already needs. */
+  (function tuneTimesheet(){
+    const t = typeof TEMPLATES !== "undefined" && TEMPLATES.find(x => x.id === "MCK-Daily-Timesheet"); if (!t) return;
+    const hours = t.sections.find(s => s.id === "hours"), tasks = t.sections.find(s => s.id === "tasks");
+    if (hours && !hours.fields.some(f => f.cameraOnly)) {
+      const cin = hours.fields.find(f => f.id === "photo_clock_in"), cout = hours.fields.find(f => f.id === "photo_clock_off");
+      if (cin) { cin.label = "Photo when you ARRIVE on site (take it with the camera, with yourself in it)"; cin.cameraOnly = true; cin.capture = "user"; cin.required = true; }
+      if (cout) { cout.label = "Photo when you LEAVE site (take it with the camera, with yourself in it)"; cout.cameraOnly = true; cout.capture = "user"; cout.required = true; }
+      if (cin) { hours.fields = [cin].concat(hours.fields.filter(f => f !== cin)); }
+      hours.info = "Take your arrival photo first, as soon as you get to site, then enter your start time. Take your leaving photo before you go. Each photo is stamped with the date, time and your name, and is your proof that you arrived and left.";
+    }
+    if (tasks && !tasks.fields.some(f => f.id === "work_photos")) {
+      const i = tasks.fields.findIndex(f => f.id === "day_summary");
+      tasks.fields.splice(i + 1, 0, { id:"work_photos", label:"Photos of the work you did today (at least 3)", type:"photos", required:true });
+    }
+    if (!/arrival photo/.test(t.instructions || "")) t.instructions = (t.instructions || "") + "\n\nEvidence: you cannot sign this timesheet without an arrival photo, a leaving photo (both taken with the camera) and at least 3 photos of the work you did today.";
+  })();
+  if (typeof signNow === "function") {
+    const origSign = signNow;
+    window.signNow = function(fid){
+      try {
+        if (CURRENT_FORM && CURRENT_FORM.templateId === "MCK-Daily-Timesheet" && fid === "employee_signoff") {
+          const n = k => (Array.isArray(CURRENT_FORM.data[k]) ? CURRENT_FORM.data[k] : []).filter(p => typeof p === "string" && p.indexOf("data:image") === 0).length;
+          if (n("photo_clock_in") < 1) { toast("Take your ARRIVAL photo first (top of the Hours section). It is your proof you arrived on site."); return; }
+          if (n("photo_clock_off") < 1) { toast("Take your LEAVING photo first (Hours section). It is your proof you left site."); return; }
+          if (n("work_photos") < 3) { toast("Add at least 3 photos of the work you did today (" + n("work_photos") + " so far)."); return; }
+        }
+      } catch(e){}
+      return origSign.apply(this, arguments);
+    };
   }
 
   /* a person added from now on starts on the onboarding gate */

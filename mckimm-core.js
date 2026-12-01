@@ -4954,11 +4954,11 @@ function renderField(t, f, fld){
             <button class="x" onclick="removePhoto('${fld.id}',${i})">✕</button>
           </div>`).join("")}
           <label class="add-photo" title="Take photo">📷
-            <input type="file" accept="${fld.accept||"image/*"}" capture="environment" onchange="addPhotos('${fld.id}', this.files)" />
+            <input type="file" accept="${fld.accept||"image/*"}" capture="${fld.capture||"environment"}" onchange="addPhotos('${fld.id}', this.files)" />
           </label>
-          <label class="add-photo" title="Choose from gallery">🖼️
+          ${fld.cameraOnly ? "" : `<label class="add-photo" title="Choose from gallery">🖼️
             <input type="file" accept="${fld.accept||"image/*"}" multiple onchange="addPhotos('${fld.id}', this.files)" />
-          </label>
+          </label>`}
         </div></div>`;
     }
     case "signature": {
