@@ -172,6 +172,56 @@
   };
   window.openJobAccess = openJobAccess;
 
+
+  /* ---------- Read-and-sign gate (added 20 Nov 2026) ----------
+     A person whose entry in operator-templates.json has  requireSops: ["MCK-SOP-...", ...]  cannot start the
+     Employee Timesheet or Daily Report until they have read and signed every SOP on that list (current version).
+     Safety forms (incident, pre-starts, the SOPs themselves) are never blocked.
+     Signing is remembered on the phone in STATE.sopLedger, because a person's own forms drop off their phone after
+     24 hours. Full-access users are never blocked. */
+  const GATED = ["MCK-Daily-Timesheet", "MCK-Daily-Report"];
+  const sigDone = x => !!(x && x.dataUrl);
+  function sopReq(u){ const c = OPERATOR_CONFIG[u]; return c && c.fullAccess !== true && Array.isArray(c.requireSops) ? c.requireSops : []; }
+  function recordSops(){
+    const u = STATE.currentUser, req = sopReq(u); if (!req.length || !Array.isArray(STATE.forms)) return;
+    const L = STATE.sopLedger = STATE.sopLedger || {}; L[u] = L[u] || {};
+    req.forEach(tid => {
+      const mine = STATE.forms.filter(f => f.templateId === tid && sigDone((f.data || {}).acknowledge_signature) && ((f.data || {}).employee === u || ((f.data.acknowledge_signature) || {}).by === u))
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      if (mine.length) L[u][tid] = mine[0].templateVersion || "-";
+    });
+  }
+  function sopsLeft(u){
+    const req = sopReq(u), L = (STATE.sopLedger || {})[u] || {};
+    return req.filter(tid => { const t = templateById(tid); if (!t) return false; const v = L[tid]; return !(v && (v === "-" || !t.version || v === t.version)); });
+  }
+  function gateModal(left){
+    const rows = left.map(tid => { const t = templateById(tid) || {};
+      return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--border,#e5e7eb)"><span style="font-size:14px">${esc(t.name || tid)}</span><button class="btn sm primary" onclick="closeModal();MCKT.open('${jq(tid)}')">Read &amp; sign</button></div>`; }).join("");
+    showModal("Read and sign first",
+      `<p style="margin:0 0 6px">You can't start your timesheet until you have read and signed these (${left.length} to go). Tap one, read it, sign it, then come back.</p>${rows}`,
+      `<button class="btn primary" onclick="closeModal()">Close</button>`);
+  }
+  if (typeof startForm === "function") {
+    const origStart = startForm;
+    window.startForm = function(id, pre){
+      try {
+        const u = STATE.currentUser;
+        if (GATED.indexOf(id) > -1 && sopReq(u).length) { recordSops(); const left = sopsLeft(u); if (left.length) { gateModal(left); return; } }
+      } catch(e){}
+      return origStart.apply(this, arguments);
+    };
+  }
+  if (typeof save === "function") {
+    const origSave = save;
+    window.save = function(){ try { recordSops(); } catch(e){} return origSave.apply(this, arguments); };
+  }
+  if (typeof pullSyncedForms === "function") {
+    const origPull = pullSyncedForms;
+    window.pullSyncedForms = function(){ try { recordSops(); } catch(e){} return origPull.apply(this, arguments); };
+  }
+  window.MCK_GATE = { sopsLeft, sopReq, recordSops };
+
   /* add "Who can see this job" to the job page (built in mckimm-jobstart.js) */
   try {
     const cv = window.CUSTOM_VIEWS || {};

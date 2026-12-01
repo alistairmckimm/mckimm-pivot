@@ -119,7 +119,7 @@
       "TENNIS COURT Office of Sport & Rec"
     ],
     "templates": [
-      "MCK-Daily-Report",
+      "MCK-Daily-Timesheet",
       "MCK-PSM-Komatsu-PC200",
       "MCK-PSM-Wacker-38Z3",
       "MCK-PSM-Sunward-SWE17",
@@ -167,8 +167,26 @@
       "MCK-Site-Office",
       "MCK-Site-Haul",
       "MCK-Site-Access",
-      "MCK-Site-Visit"
+      "MCK-Site-Visit",
+      "MCK-SOP-MOUNT-01"
     ],
-    "fullAccess": false
+    "fullAccess": false,
+    "requireSops": [
+      "MCK-SOP-FUEL-01",
+      "MCK-SOP-MH-01",
+      "MCK-SOP-TRAFFIC-01",
+      "MCK-SOP-INCIDENT-01",
+      "MCK-SOP-INDUCT-01",
+      "MCK-SOP-FINDS-01",
+      "MCK-SOP-FIT-01",
+      "MCK-SOP-PSYCH-01",
+      "MCK-SOP-ALONE-01",
+      "MCK-SOP-MOUNT-01",
+      "MCK-SOP-BIT-01",
+      "MCK-SOP-SILICA-01",
+      "MCK-SOP-CHEM-01",
+      "MCK-SOP-ESC-01",
+      "MCK-SOP-CONTR-01"
+    ]
   }
 }
