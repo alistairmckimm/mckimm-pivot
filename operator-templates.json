@@ -168,7 +168,12 @@
       "MCK-Site-Haul",
       "MCK-Site-Access",
       "MCK-Site-Visit",
-      "MCK-SOP-MOUNT-01"
+      "MCK-SOP-MOUNT-01",
+      "MCK-POL-TIME-01",
+      "MCK-Employee-COE",
+      "MCK-Employee-NDA",
+      "MCK-Email-COE",
+      "MCK-HR-Pay"
     ],
     "fullAccess": false,
     "requireSops": [
@@ -187,6 +192,17 @@
       "MCK-SOP-CHEM-01",
       "MCK-SOP-ESC-01",
       "MCK-SOP-CONTR-01"
-    ]
+    ],
+    "requireOnboarding": [
+      "MCK-POL-TIME-01",
+      "MCK-Employee-COE",
+      "MCK-Employee-NDA",
+      "MCK-Email-COE",
+      "MCK-HR-Pay"
+    ],
+    "credited": {
+      "MCK-Employee-COE": "Signed in Dashpivot 9 Apr 2025",
+      "MCK-Employee-NDA": "Signed in Dashpivot 9 Apr 2025"
+    }
   }
 }

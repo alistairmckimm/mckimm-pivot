@@ -51,6 +51,12 @@
     const set = new Set(c.projects || []);
     if (on) set.add(job); else set.delete(job);
     c.projects = Array.from(set);
+    try {   // people on the onboarding gate also owe the SOPs for each job they are put on
+      if (on && Array.isArray(c.requireOnboarding) && window.MCK_JOB && MCK_JOB.jobFor && MCK_JOB.requirements) {
+        const jf = MCK_JOB.jobFor(job);
+        if (jf) { const docs = MCK_JOB.requirements(jf).docs || []; c.requireSops = Array.from(new Set((c.requireSops || []).concat(docs))); c.templates = Array.from(new Set((c.templates || []).concat(docs))); }
+      }
+    } catch(e){}
     persistOperatorConfig();
     return true;
   }
@@ -68,7 +74,8 @@
     if (!confirm("Give " + u + " a restricted phone? They will only see the jobs and forms you choose, with no Admin or Supervisor menu.")) return;
     const w = OPERATOR_CONFIG["William Westaway"];
     const base = w && Array.isArray(w.templates) ? w.templates.filter(t => t !== TS) : ["MCK-Daily-Report"];
-    OPERATOR_CONFIG[u] = { projects: [], templates: base, fullAccess: false };
+    const ob = (window.MCK_GATE && MCK_GATE.DEFAULT_ONBOARDING) || [];
+    OPERATOR_CONFIG[u] = { projects: [], templates: base.concat(ob.filter(x => base.indexOf(x) < 0)), fullAccess: false, requireOnboarding: ob.slice(), requireSops: [] };
     persistOperatorConfig();
     toast(u + " is now a restricted phone user. Choose their jobs, then publish.");
     closeModal(); render(); openUserJobs(u);
@@ -173,41 +180,86 @@
   window.openJobAccess = openJobAccess;
 
 
-  /* ---------- Read-and-sign gate (added 20 Nov 2026) ----------
-     A person whose entry in operator-templates.json has  requireSops: ["MCK-SOP-...", ...]  cannot start the
-     Employee Timesheet or Daily Report until they have read and signed every SOP on that list (current version).
-     Safety forms (incident, pre-starts, the SOPs themselves) are never blocked.
-     Signing is remembered on the phone in STATE.sopLedger, because a person's own forms drop off their phone after
-     24 hours. Full-access users are never blocked. */
+  /* ---------- Onboarding + read-and-sign gate (added 20 Nov 2026) ----------
+     A person whose entry in operator-templates.json has  requireOnboarding: [...]  and/or  requireSops: [...]
+     cannot start the Employee Timesheet or Daily Report until they have signed every listed document (current
+     version): first the onboarding documents (timekeeping policy, conditions of employment, NDA, ...), then the
+     SOPs for their job. Anything already signed elsewhere (e.g. in Dashpivot) is listed under  credited: { id: "note" }
+     and does not have to be signed again. Safety forms (incident, pre-starts, the documents themselves) are never
+     blocked. Signing is remembered on the phone in STATE.sopLedger, because a person's own forms drop off their phone
+     after 24 hours. Full-access users are never blocked. */
   const GATED = ["MCK-Daily-Timesheet", "MCK-Daily-Report"];
+  const TIME_ID = "MCK-POL-TIME-01";
+  const DEFAULT_ONBOARDING = [TIME_ID, "MCK-Employee-COE", "MCK-Employee-NDA", "MCK-Email-COE", "MCK-HR-Pay"];
   const sigDone = x => !!(x && x.dataUrl);
-  function sopReq(u){ const c = OPERATOR_CONFIG[u]; return c && c.fullAccess !== true && Array.isArray(c.requireSops) ? c.requireSops : []; }
+
+  /* The first onboarding document: it is the worker's job to fill in the timesheet correctly each day */
+  (function addTimekeepingPolicy(){
+    if (typeof TEMPLATES === "undefined" || TEMPLATES.some(t => t.id === TIME_ID)) return;
+    const N = (id, variant, html) => ({ id, label:"", type:"notice", variant, html });
+    TEMPLATES.push({
+      id:TIME_ID, name:"Policy - Timekeeping and McKimm Field Use (read this first)", category:"Induction", code:TIME_ID, version:"v1", icon:"⏱",
+      workflow:{ type:"linear", columns:["Acknowledged"], default:"Acknowledged" },
+      instructions:"Read this first. It explains that filling in your timesheet correctly every day is your job. Then sign at the bottom.",
+      summary:{ titleField:"employee", subField:"ack_date" },
+      prefillDefaults:{ employee:"@user", ack_date:"@today" },
+      sections:[
+        { id:"doc", title:"Timekeeping and McKimm Field Use", fields:[
+          N("p_hdr", "info", "<p><strong>McKimm Civil Pty Ltd</strong> &nbsp;|&nbsp; Doc: <strong>" + TIME_ID + "</strong> &nbsp;|&nbsp; Version 1 &nbsp;|&nbsp; Owner: Alistair McKimm</p>"),
+          N("p_job", "danger", "<h4>1. Your timesheet is your job</h4><p><strong>It is your job to fill in your timesheet correctly, every day you work.</strong> Your pay is worked out from your timesheet. If your timesheet is missing, late or wrong, the pay for those hours is held until it has been checked and corrected, and is then paid in the next pay run. Your pay is late because of it, so do it properly, on the day.</p>"),
+          N("p_what", "info", "<h4>2. What goes on it, every day</h4><ul><li>Your <strong>start time</strong>, your <strong>lunch</strong> start and finish, and your <strong>finish time</strong>.</li><li>A <strong>self-photo when you start</strong> and a <strong>self-photo when you finish</strong>. The app stamps each photo with the date and time.</li><li>Every <strong>job or location</strong> you worked on and the <strong>hours</strong> at each.</li><li>A short <strong>summary of what you did</strong> (tap the microphone and talk), and photos of the work where asked.</li><li>Your <strong>signature</strong> at the bottom to say it is correct.</li></ul>"),
+          N("p_when", "info", "<h4>3. When and how</h4><ul><li>Fill it in <strong>on the day you work it</strong>, before you go home. Do not leave it for later in the week.</li><li>Only record <strong>your own hours, and only hours you actually worked</strong>. Never fill in a timesheet for someone else.</li><li>More than 8 ordinary hours in a day, or more than 38 in a week, needs Al's approval first.</li></ul>"),
+          N("p_fix", "warning", "<h4>4. If you forget or get it wrong</h4><p>Tell Al as soon as you notice, the same day if you can. Al will check the hours and correct the record. Repeated missed or incorrect timesheets lead to a reminder, then a written warning, then further action.</p>"),
+          N("p_rec", "info", "<h4>5. What the app records</h4><p>McKimm Field records what you enter, the time you entered it, and your clock-in and clock-off photos. It does <strong>not</strong> track your location. You will be given at least 14 days' written notice before any location tracking is ever started.</p>"),
+          N("p_gate", "info", "<h4>6. Before you can fill in a timesheet</h4><p>The app will not open the timesheet until you have read and signed the onboarding documents, then the SOPs and safe work procedures for your job. Do those first. They are in the list you will be shown.</p>")
+        ]},
+        { id:"ack", title:"Acknowledgement", fields:[
+          { id:"employee", label:"Employee", type:"select", options:USERS, required:true },
+          { id:"ack_date", label:"Date", type:"date", required:true },
+          N("p_ack", "warning", "<p>I have read this policy. I understand that filling in my timesheet correctly each day is my job, and what happens to my pay if I do not.</p>"),
+          { id:"ack_questions", label:"Questions (optional)", type:"textarea" },
+          { id:"acknowledge_signature", label:"Employee signature", type:"signature", required:true }
+        ]}
+      ]
+    });
+  })();
+
+  function firstSigId(t){ let id = null; ((t && t.sections) || []).forEach(s => (s.fields || []).forEach(f => { if (!id && f.type === "signature") id = f.id; })); return id; }
+  function cfgOf(u){ const c = OPERATOR_CONFIG[u]; return c && c.fullAccess !== true ? c : null; }
+  function onboardReq(u){ const c = cfgOf(u); return c && Array.isArray(c.requireOnboarding) ? c.requireOnboarding : []; }
+  function sopReq(u){ const c = cfgOf(u); return c && Array.isArray(c.requireSops) ? c.requireSops : []; }
+  function allReq(u){ return onboardReq(u).concat(sopReq(u)); }
   function recordSops(){
-    const u = STATE.currentUser, req = sopReq(u); if (!req.length || !Array.isArray(STATE.forms)) return;
+    const u = STATE.currentUser, req = allReq(u); if (!req.length || !Array.isArray(STATE.forms)) return;
     const L = STATE.sopLedger = STATE.sopLedger || {}; L[u] = L[u] || {};
     req.forEach(tid => {
-      const mine = STATE.forms.filter(f => f.templateId === tid && sigDone((f.data || {}).acknowledge_signature) && ((f.data || {}).employee === u || ((f.data.acknowledge_signature) || {}).by === u))
+      const t = templateById(tid), sid = firstSigId(t); if (!sid) return;
+      const mine = STATE.forms.filter(f => f.templateId === tid && sigDone((f.data || {})[sid]) && (f.createdBy === u || (f.data || {}).employee === u || ((f.data[sid]) || {}).by === u))
         .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
       if (mine.length) L[u][tid] = mine[0].templateVersion || "-";
     });
   }
-  function sopsLeft(u){
-    const req = sopReq(u), L = (STATE.sopLedger || {})[u] || {};
-    return req.filter(tid => { const t = templateById(tid); if (!t) return false; const v = L[tid]; return !(v && (v === "-" || !t.version || v === t.version)); });
+  function leftOf(u, list){
+    const c = cfgOf(u) || {}, cred = c.credited || {}, L = (STATE.sopLedger || {})[u] || {};
+    return list.filter(tid => { const t = templateById(tid); if (!t || cred[tid]) return false; const v = L[tid]; return !(v && (v === "-" || !t.version || v === t.version)); });
   }
-  function gateModal(left){
-    const rows = left.map(tid => { const t = templateById(tid) || {};
+  function sopsLeft(u){ return leftOf(u, sopReq(u)); }
+  function onboardLeft(u){ return leftOf(u, onboardReq(u)); }
+  function gateModal(u){
+    const ob = onboardLeft(u), left = ob.length ? ob : sopsLeft(u);
+    const list = tids => tids.map(tid => { const t = templateById(tid) || {};
       return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--border,#e5e7eb)"><span style="font-size:14px">${esc(t.name || tid)}</span><button class="btn sm primary" onclick="closeModal();MCKT.open('${jq(tid)}')">Read &amp; sign</button></div>`; }).join("");
-    showModal("Read and sign first",
-      `<p style="margin:0 0 6px">You can't start your timesheet until you have read and signed these (${left.length} to go). Tap one, read it, sign it, then come back.</p>${rows}`,
-      `<button class="btn primary" onclick="closeModal()">Close</button>`);
+    const intro = ob.length
+      ? `<p style="margin:0 0 6px"><strong>Step 1 of 2: onboarding.</strong> You can't start your timesheet until you have read and signed these ${ob.length}, starting at the top. The first one explains that filling in your timesheet correctly each day is your job.</p>`
+      : `<p style="margin:0 0 6px"><strong>Step 2 of 2: your job's SOPs.</strong> You can't start your timesheet until you have read and signed these (${left.length} to go). Tap one, read it, sign it, then come back.</p>`;
+    showModal("Read and sign first", intro + list(left), `<button class="btn primary" onclick="closeModal()">Close</button>`);
   }
   if (typeof startForm === "function") {
     const origStart = startForm;
     window.startForm = function(id, pre){
       try {
         const u = STATE.currentUser;
-        if (GATED.indexOf(id) > -1 && sopReq(u).length) { recordSops(); const left = sopsLeft(u); if (left.length) { gateModal(left); return; } }
+        if (GATED.indexOf(id) > -1 && allReq(u).length) { recordSops(); if (onboardLeft(u).length || sopsLeft(u).length) { gateModal(u); return; } }
       } catch(e){}
       return origStart.apply(this, arguments);
     };
@@ -220,7 +272,28 @@
     const origPull = pullSyncedForms;
     window.pullSyncedForms = function(){ try { recordSops(); } catch(e){} return origPull.apply(this, arguments); };
   }
-  window.MCK_GATE = { sopsLeft, sopReq, recordSops };
+
+  /* a person added from now on starts on the onboarding gate */
+  if (typeof saveNewUser === "function") {
+    const origNew = saveNewUser;
+    window.saveNewUser = function(){
+      const before = USERS.slice();
+      const r = origNew.apply(this, arguments);
+      try {
+        USERS.filter(u => before.indexOf(u) < 0).forEach(u => {
+          const c = OPERATOR_CONFIG[u];
+          if (c && c.fullAccess !== true && !Array.isArray(c.requireOnboarding)) {
+            const ob = DEFAULT_ONBOARDING.slice();
+            c.requireOnboarding = ob; c.requireSops = c.requireSops || [];
+            c.templates = Array.from(new Set((c.templates || []).concat(ob)));
+          }
+        });
+        persistOperatorConfig();
+      } catch(e){}
+      return r;
+    };
+  }
+  window.MCK_GATE = { sopsLeft, onboardLeft, sopReq, onboardReq, recordSops, DEFAULT_ONBOARDING, TIME_ID };
 
   /* add "Who can see this job" to the job page (built in mckimm-jobstart.js) */
   try {
