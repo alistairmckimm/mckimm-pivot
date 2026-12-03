@@ -1659,12 +1659,26 @@ const TEMPLATES = [
     name:"Emergency Procedure",
     category:"WHS",
     code:"MCK-WHS-Emergency",
-    version:"v5",
+    version:"v6",
     icon:"🚨",
     workflow:{ type:"linear", columns:["Recorded","Reviewed"], default:"Recorded" },
     instructions:"Emergency Response Procedure. 1. An Emergency occurs requiring immediate Evacuation Notice. 2. STOP WORK. 3. Emergency Shutdown and immediate 'Down Tools' occurs. 4. Employees and Visitors move quietly and respectfully to the nominated Safety Point. 5. Disability support provided if needed. 6. Employees/Visitors refusing to evacuate do so at their own risk. 7. All persons accounted for at the Safety Point; contractors report to the Site Supervisor. 8. First Aid applied as required. 9. Dial 000 and provide: nature of emergency, road name/address/location, distance from nearest town or cross street, injuries and number affected, unaccounted persons, spill details (chemical type/Hazchem code if known), other issues (e.g. power lines down, flood, fire, assault, vehicle entrapment). 11. Remain at the Safety Point until approval to leave is given by Emergency Services and the Site Supervisor. 12. Return to work only once approved by Emergency Services/Utilities and the Site Supervisor. Once a safe return-to-work order is given, a CAR (Corrective Action Report) must be submitted by the Site Supervisor or principal Site Employee.",
     summary:{titleField:"event_type", subField:"event_datetime"},
     sections:[
+      {id:"site_emergency", title:"Site Emergency Details (fill in for each job)", fields:[
+        {id:"site_job", label:"Site / Job", type:"text"},
+        {id:"site_address", label:"Address to give 000 (road name, address, nearest cross street or landmark)", type:"textarea"},
+        {id:"site_access", label:"Site access, gates and how an ambulance gets in (who holds the keys)", type:"textarea"},
+        {id:"muster_point", label:"Safety / Muster Point", type:"textarea"},
+        {id:"nearest_hospital", label:"Nearest hospital (name, address, phone, distance and drive time)", type:"textarea"},
+        {id:"nearest_medical", label:"Nearest medical centre / doctor", type:"textarea"},
+        {id:"emergency_contacts", label:"Who to call (supervisor, client, services owner, WHS)", type:"table", columns:["Role","Name","Phone"]},
+        {id:"first_aid_location", label:"First aid kit location(s)", type:"text"},
+        {id:"extinguisher_location", label:"Fire extinguisher location(s) (vehicles, plant, site buildings)", type:"text"},
+        {id:"spill_kit_location", label:"Spill kit location", type:"text"},
+        {id:"emergency_hazards", label:"Site-specific emergency risks (e.g. fuel, bitumen emulsion, wash water, locked gates, weather, remote area)", type:"textarea"},
+        {id:"site_emergency_photos", label:"Photos / site map showing muster point and access", type:"photos"}
+      ]},
       {id:"procedure", title:"Emergency Response Procedure", fields:[
         {id:"procedure_notice", label:"", type:"notice", variant:"danger", html:"<strong>Emergency Response Procedure</strong><br>1. An Emergency occurs requiring immediate Evacuation Notice.<br>2. STOP WORK.<br>3. Emergency Shutdown and immediate 'Down Tools' occurs.<br>4. Employees and Visitors move quietly and respectfully to the nominated Safety Point.<br>5. Disability support provided if needed.<br>6. Employees/Visitors refusing to evacuate do so at their own risk.<br>7. All persons accounted for at the Safety Point; contractors report to the Site Supervisor.<br>8. First Aid applied as required.<br>9. Dial 000 and provide: nature of emergency, location, distance from nearest town/cross street, injuries and number affected, unaccounted persons, spill details, other issues.<br>11. Remain at the Safety Point until approval to leave is given by Emergency Services and the Site Supervisor.<br>12. Return to work only once approved by Emergency Services/Utilities and the Site Supervisor. A CAR must then be submitted by the Site Supervisor."},
         {id:"event_sketch", label:"Sketch", type:"sketch"},
