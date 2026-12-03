@@ -5636,3 +5636,67 @@ loadOperatorConfig();
 loadTeamConfig();
 pullSyncedForms();
 flushPendingSyncs();
+
+/* ---------- Photo viewer (3 Dec 2026) ----------
+   Tap or click any photo thumbnail on a form to see it full screen. Left/right arrows or swipe move between that form's photos;
+   tap the photo again to zoom in and out; Esc or the cross closes it. Works in both apps (Pivot desktop and Field phone). */
+(function photoViewer(){
+  if (window.MCK_PHOTO_VIEW) return;
+  const css = document.createElement("style");
+  css.textContent = `
+    .photo img, .photo-strip .photo img{cursor:zoom-in}
+    #mckPV{position:fixed;inset:0;z-index:99999;background:rgba(8,12,20,.94);display:flex;flex-direction:column;color:#fff;font-family:inherit}
+    #mckPV .pvbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;font-size:15px}
+    #mckPV .pvbar button,#mckPV .pvbar a{background:rgba(255,255,255,.14);color:#fff;border:0;border-radius:8px;padding:8px 14px;font-size:15px;cursor:pointer;text-decoration:none}
+    #mckPV .pvstage{flex:1;min-height:0;overflow:auto;display:flex;align-items:center;justify-content:center;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y pinch-zoom}
+    #mckPV .pvstage img{max-width:100%;max-height:calc(100vh - 64px);max-height:calc(100dvh - 64px);object-fit:contain;cursor:zoom-in;user-select:none}
+    #mckPV.zoomed .pvstage{align-items:flex-start;justify-content:flex-start}
+    #mckPV.zoomed .pvstage img{max-width:none;max-height:none;width:220%;cursor:zoom-out}
+    #mckPV .pvnav{position:absolute;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:50%;width:48px;height:48px;font-size:26px;cursor:pointer}
+    #mckPV .pvprev{left:10px}#mckPV .pvnext{right:10px}
+  `;
+  document.head.appendChild(css);
+  let list = [], idx = 0, startX = null;
+  const isPhoto = el => el && el.tagName === "IMG" && /^(data:image|blob:|https?:)/.test(el.getAttribute("src") || "") && !el.closest(".sig-locked, .sig, .logo, header");
+  function close(){ const o = document.getElementById("mckPV"); if (o) o.remove(); document.removeEventListener("keydown", onKey, true); }
+  function show(){
+    let o = document.getElementById("mckPV");
+    if (!o){ o = document.createElement("div"); o.id = "mckPV"; document.body.appendChild(o); document.addEventListener("keydown", onKey, true); }
+    const src = list[idx];
+    o.classList.remove("zoomed");
+    o.innerHTML = `<div class="pvbar"><span>Photo ${idx + 1} of ${list.length}</span><span style="display:flex;gap:8px"><a href="${src}" download="photo-${idx + 1}.jpg">Save</a><button type="button" data-pv="close">✕ Close</button></span></div>
+      <div class="pvstage"><img src="${src}" alt="Photo ${idx + 1}"></div>
+      ${list.length > 1 ? `<button type="button" class="pvnav pvprev" data-pv="prev">‹</button><button type="button" class="pvnav pvnext" data-pv="next">›</button>` : ""}`;
+  }
+  function step(d){ if (list.length < 2) return; idx = (idx + d + list.length) % list.length; show(); }
+  function onKey(e){
+    if (e.key === "Escape"){ e.stopPropagation(); close(); }
+    else if (e.key === "ArrowRight"){ e.stopPropagation(); step(1); }
+    else if (e.key === "ArrowLeft"){ e.stopPropagation(); step(-1); }
+  }
+  document.addEventListener("click", e => {
+    const o = document.getElementById("mckPV");
+    if (o && o.contains(e.target)){
+      const a = e.target.closest("[data-pv]");
+      if (a){ e.preventDefault(); const k = a.getAttribute("data-pv"); if (k === "close") close(); else if (k === "next") step(1); else if (k === "prev") step(-1); }
+      else if (e.target.tagName === "IMG") o.classList.toggle("zoomed");
+      else if (e.target.classList.contains("pvstage")) close();
+      return;
+    }
+    const img = e.target;
+    if (!isPhoto(img)) return;
+    if (!img.closest(".photo, .photo-strip, .photos, [data-photo]")) return;
+    const strip = img.closest(".photo-strip") || img.parentElement;
+    list = Array.from(strip.querySelectorAll("img")).filter(isPhoto).map(i => i.getAttribute("src"));
+    idx = Math.max(0, list.indexOf(img.getAttribute("src")));
+    e.preventDefault(); e.stopPropagation();
+    show();
+  }, true);
+  document.addEventListener("touchstart", e => { if (document.getElementById("mckPV") && e.touches.length === 1) startX = e.touches[0].clientX; }, { passive: true });
+  document.addEventListener("touchend", e => {
+    if (startX == null || !document.getElementById("mckPV") || document.getElementById("mckPV").classList.contains("zoomed")) { startX = null; return; }
+    const dx = (e.changedTouches[0] || {}).clientX - startX; startX = null;
+    if (Math.abs(dx) > 60) step(dx < 0 ? 1 : -1);
+  }, { passive: true });
+  window.MCK_PHOTO_VIEW = { close };
+})();
