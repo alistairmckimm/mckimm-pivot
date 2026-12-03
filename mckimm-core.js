@@ -3152,7 +3152,93 @@ const LS_KEY_OLD = "mckimm-sitemate-v1"; // pre-rename key — migrated on first
 // so this fallback only matters for Field, recovering its existing local
 // data once before it moves to its own "mckimm-field-v1" key below.
 const LS_KEY_SHARED_LEGACY = "mckimm-pivot-v1";
+
+/* ---------- Big-storage safety net (3 Dec 2026) ----------
+   Browser localStorage only holds about 5 MB. Pivot keeps every form with its photos, so it filled up: new forms arrived from
+   the sync server, could not be saved, sat in memory only, and were gone after a reload (and the "new since last check" marker had
+   already moved on, so they were never fetched again). Every save is now ALSO mirrored into IndexedDB, which holds far more.
+   localStorage is still written when it fits; at start-up the newer of the two copies wins. */
+const IDB_NAME = "mckimm-state-" + MCKIMM_APP, IDB_STORE = "kv", IDB_KEY = "state";
+let IDB_READY = false, IDB_BROKEN = (typeof indexedDB === "undefined"), IDB_TIMER = null, IDB_PENDING = null, LS_STAMP_AT_LOAD = 0;
+function idbOpen(){
+  return new Promise((res, rej) => {
+    try {
+      const r = indexedDB.open(IDB_NAME, 1);
+      r.onupgradeneeded = () => { try { r.result.createObjectStore(IDB_STORE); } catch(e){} };
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error || new Error("IndexedDB open failed"));
+      r.onblocked = () => rej(new Error("IndexedDB blocked"));
+    } catch(e){ rej(e); }
+  });
+}
+function idbPut(json){
+  return idbOpen().then(db => new Promise((res, rej) => {
+    const tx = db.transaction(IDB_STORE, "readwrite");
+    tx.objectStore(IDB_STORE).put(json, IDB_KEY);
+    tx.oncomplete = () => { db.close(); res(); };
+    tx.onerror = tx.onabort = () => { db.close(); rej(tx.error || new Error("IndexedDB write failed")); };
+  }));
+}
+function idbGet(){
+  return idbOpen().then(db => new Promise((res, rej) => {
+    const tx = db.transaction(IDB_STORE, "readonly");
+    const rq = tx.objectStore(IDB_STORE).get(IDB_KEY);
+    rq.onsuccess = () => { db.close(); res(rq.result || null); };
+    rq.onerror = () => { db.close(); rej(rq.error || new Error("IndexedDB read failed")); };
+  }));
+}
+function idbFlush(){
+  if (!IDB_READY || IDB_PENDING == null || IDB_BROKEN) return;
+  const j = IDB_PENDING; IDB_PENDING = null;
+  idbPut(j).then(() => { IDB_BROKEN = false; }).catch(e => { IDB_BROKEN = true; console.error("Backup copy failed:", e); });
+}
+function idbQueue(json){
+  IDB_PENDING = json;
+  if (!IDB_READY) return;
+  clearTimeout(IDB_TIMER); IDB_TIMER = setTimeout(idbFlush, 1000);
+}
+/* Write STATE everywhere. Returns true if localStorage took it. */
+function persistState(){
+  STATE._savedAt = Date.now();
+  let json;
+  try { json = JSON.stringify(STATE); } catch(e){ return false; }
+  let lsOk = true;
+  try { localStorage.setItem(LS_KEY, json); } catch(e){ lsOk = false; }
+  idbQueue(json);
+  return lsOk;
+}
+/* At start-up: if the big-storage copy is newer than what localStorage gave us, bring it in (forms merged by id, newest edit wins). */
+function adoptNewerSnapshot(o){
+  const mine = new Map((STATE.forms || []).map(f => [f.id, f]));
+  (o.forms || []).forEach(f => {
+    const m = mine.get(f.id);
+    if (!m) STATE.forms.push(f);
+    else if ((f.updatedAt || 0) > (m.updatedAt || 0)) Object.assign(m, f);
+  });
+  if ((o._savedAt || 0) > (STATE._savedAt || 0)){
+    Object.keys(o).forEach(k => { if (k !== "forms") STATE[k] = o[k]; });
+  }
+}
+function startBigStorage(){
+  if (typeof indexedDB === "undefined") return;
+  idbGet().then(json => {
+    if (!json) return;
+    const o = JSON.parse(json);
+    if ((o._savedAt || 0) > LS_STAMP_AT_LOAD){
+      adoptNewerSnapshot(o);
+      try { if (typeof render === "function") render(); } catch(e){}
+    }
+  }).catch(e => { IDB_BROKEN = true; console.error("Backup copy unavailable:", e); })
+    .then(() => {
+      IDB_READY = true;
+      if (!IDB_BROKEN){ persistState(); idbFlush(); }
+    });
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) idbFlush(); });
+window.addEventListener("pagehide", idbFlush);
 let STATE = load();
+LS_STAMP_AT_LOAD = (STATE && STATE._savedAt) || 0;
+setTimeout(startBigStorage, 0);
 
 function load(){
   try {
@@ -3166,7 +3252,7 @@ function load(){
       const old = localStorage.getItem(LS_KEY_OLD);
       if (old) raw = old;
     }
-    if (raw) localStorage.setItem(LS_KEY, raw);
+    if (raw){ try { localStorage.setItem(LS_KEY, raw); } catch(e){} }
     const s = JSON.parse(raw||"{}");
     s.forms = s.forms || [];
     s.activeFolder = s.activeFolder || "Administration";
@@ -3176,6 +3262,7 @@ function load(){
     s.auditWorkerUrl = s.auditWorkerUrl || "";
     s.auditWorkerToken = s.auditWorkerToken || "";
     s.lastSyncPull = s.lastSyncPull || 0;
+    s._savedAt = s._savedAt || 0;
     return s;
   } catch(e){
     return { forms:[], activeFolder:"Administration", currentUser:"Alistair McKimm", myDayEquipment:"", githubToken:"", auditWorkerUrl:"", auditWorkerToken:"", lastSyncPull:0 };
@@ -3192,10 +3279,9 @@ function save(){
   // confirm it, with the failure repeating on every subsequent save until
   // the tab was closed and the in-memory change lost. Now it's caught,
   // surfaced, and everything after save() still runs normally.
-  try {
-    localStorage.setItem(LS_KEY, JSON.stringify(STATE));
-  } catch(e){
-    console.error("Save failed:", e);
+  const lsOk = persistState();
+  if (!lsOk && IDB_BROKEN){
+    console.error("Save failed: browser storage is full and the backup copy is not available");
     toast("⚠️ Could not save — device storage is full. Back up your data (Settings → Backup) then contact Al before it fills further.");
   }
   scheduleSyncDebounced();
@@ -3267,7 +3353,7 @@ async function flushPendingSyncs(){
       const ok = await attemptSyncForm(f);
       if (ok) changed = true;
     }
-    if (changed) localStorage.setItem(LS_KEY, JSON.stringify(STATE));
+    if (changed) persistState();
     if (typeof render === "function" && changed) render();
   } finally {
     SYNC_IN_FLIGHT = false;
@@ -3319,7 +3405,7 @@ async function pullSyncedForms(){
       if (fieldSupervisor) STATE.fieldSupPull = (data.more && data.until) ? data.until : Date.now();
     }
     STATE.lastSyncPull = (data.more && data.until) ? data.until : Date.now();
-    localStorage.setItem(LS_KEY, JSON.stringify(STATE));
+    persistState();
     if (typeof render === "function") render();
     if (data.more) setTimeout(pullSyncedForms, 500);
   } catch(e){ /* offline or Worker unreachable — the next interval will retry */ }
