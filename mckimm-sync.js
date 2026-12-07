@@ -11,7 +11,7 @@
      2. shows a plain status box on Field home and on the Pivot dashboard: connected or
         not, how many forms are waiting to be sent, and a "Send / check now" button.
      3. gives supervisors (full access) a job board on Field home: what is due on the
-        selected job, and what everyone has done on it in the last 48 hours.
+        selected job, and what everyone has done on it.
    The key is never stored in the public repository: it only travels in the code/link
    you copy from McKimm Pivot and send privately.
    Loaded after mckimm-access.js (both apps).
@@ -119,7 +119,7 @@
       <h2 class="section-title">Due on ${esc(job)} <span style="font-weight:400;color:var(--muted);font-size:13px">(${all - due.length} of ${all} checks up to date)</span></h2>
       ${due.length ? `<div class="grid">${due.map(complianceCard).join("")}</div>` : `<div class="notice notice-info">Everything recurring on this job is up to date.</div>`}
 
-      <h2 class="section-title" style="margin-top:22px">Done on this job (last 48 hours, everyone)</h2>
+      <h2 class="section-title" style="margin-top:22px">Done on this job (latest first, everyone)</h2>
       <div class="list"><table>
         <thead><tr><th>Form</th><th>By</th><th>Status</th><th>When</th></tr></thead>
         <tbody>
@@ -127,7 +127,7 @@
             const t = templateById(f.templateId);
             return `<tr onclick="nav('form',{id:'${f.templateId}',formId:'${f.id}'})"><td>${esc((t && t.name) || f.templateId)}</td><td>${esc(f.createdBy || "")}</td>
               <td><span class="status wait">${esc(f.workflowColumn || "")}</span>${f._syncPending ? ` <span class="status wait">Not sent yet</span>` : ``}</td><td>${fmtDateTime(f.updatedAt || f.createdAt)}</td></tr>`;
-          }).join("") : `<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:22px">Nothing recorded on this job in the last 48 hours.</td></tr>`}
+          }).join("") : `<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:22px">Nothing recorded on this job yet.</td></tr>`}
         </tbody></table></div>
 
       <details style="margin-top:18px"><summary style="cursor:pointer;font-weight:600">Company-wide checks due (${company.length})</summary>
@@ -144,7 +144,7 @@
             const t = templateById(f.templateId);
             return `<tr onclick="nav('form',{id:'${f.templateId}',formId:'${f.id}'})"><td>${esc((t && t.name) || f.templateId)}</td><td>${esc(f.createdBy || "")}</td>
               <td><span class="status wait">${esc(f.workflowColumn || "")}</span>${f._syncPending ? ` <span class="status wait">Not sent yet</span>` : ``}</td><td>${fmtDateTime(f.updatedAt || f.createdAt)}</td></tr>`;
-          }).join("") : `<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:22px">Nothing recorded on this job in the last 48 hours.</td></tr>`}
+          }).join("") : `<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:22px">Nothing recorded on this job yet.</td></tr>`}
         </tbody></table></div>`;
   }
   function companyDue(){

@@ -3379,8 +3379,11 @@ async function pullSyncedForms(){
     let url;
     const fieldSupervisor = (MCKIMM_APP === "field" && typeof hasFullAccess === "function" && hasFullAccess(STATE.currentUser));
     if (fieldSupervisor){
-      // supervisors see everyone's work from the last 48 hours on the phone, so they can see what has been done on each job
-      url = syncUrl("/sync/list") + "?scope=all&since=" + (STATE.fieldSupPull || (Date.now() - 48*3600*1000));
+      // 8 Dec 2026: supervisors (Al) get the FULL history on the phone, the same forms as McKimm Pivot, because what is
+      // due, what is done and the job roadmap are all worked out from the forms held on the device. The first pull after this
+      // change starts from the beginning (STATE.fieldSupAll); after that it only fetches what changed.
+      if (!STATE.fieldSupAll) STATE.fieldSupPull = 0;
+      url = syncUrl("/sync/list") + "?scope=all&since=" + (STATE.fieldSupPull || 0);
     } else if (MCKIMM_APP === "field"){
       url = syncUrl("/sync/list") + "?scope=mine&user=" + encodeURIComponent(STATE.currentUser) + "&hours=24";
     } else {
@@ -3402,21 +3405,21 @@ async function pullSyncedForms(){
         Object.assign(local, serverForm); delete local._syncPending; local._syncedAt = local.updatedAt || 0;
       }
     });
-    if (MCKIMM_APP === "field"){
+    if (MCKIMM_APP === "field" && fieldSupervisor){
+      STATE.fieldSupAll = true;
+      STATE.fieldSupPull = (data.more && data.until) ? data.until : Date.now();
+    } else if (MCKIMM_APP === "field"){
       // Coaching-window prune: an operator's own submissions drop out of
       // their own view 24h after creation, once we're sure they're safely
       // synced — still fully retained server-side / on the desktop app.
       const cutoff = Date.now() - 24*3600*1000;
-      const supCutoff = Date.now() - 48*3600*1000;
       STATE.forms = STATE.forms.filter(f=>{
         const isMine = f.createdBy === STATE.currentUser;
         const isOld = (f.createdAt||0) < cutoff;
         const safeToPrune = !needsSync(f);
         if (isMine) return !(isOld && safeToPrune);
-        // someone else's form (supervisor view): keep 48 hours, never touch anything not yet synced
-        return !(fieldSupervisor && (f.createdAt||0) < supCutoff && safeToPrune);
+        return true;   // operators only ever pull their own forms, nothing else to prune
       });
-      if (fieldSupervisor) STATE.fieldSupPull = (data.more && data.until) ? data.until : Date.now();
     }
     STATE.lastSyncPull = (data.more && data.until) ? data.until : Date.now();
     persistState();

@@ -4,7 +4,7 @@
    Pick the job by tapping it, then use the tabs:
      Due        what is due and what comes next on this job (the Job Roadmap) + company checks
      My day     my own Daily Report, Timesheet, pre-start and machine maintenance for this job
-     Done       what everyone has done on this job (last 48 hours) and what I did in the last 24
+     Done       what everyone has done on this job and what I did in the last 24
      Job info   program, project requirements, Job Start Checklist, SOPs for the job, crew, links
      All forms  every form, searchable, started with the job already filled in
    Loaded in McKimm Field only, after mckimm-jobstart.js, mckimm-program.js and mckimm-sync.js.
@@ -60,7 +60,7 @@
 
   /* ---------- tab: Done ---------- */
   function doneTab(job, ctx){
-    return `<h2 class="section-title" style="margin-top:0">Done on ${esc(job)} (last 48 hours, everyone)</h2>
+    return `<h2 class="section-title" style="margin-top:0">Done on ${esc(job)} (latest first, everyone)</h2>
       ${window.MCK_SYNC ? MCK_SYNC.doneTable(job) : ""}
       ${ctx.recentHtml || ""}`;
   }
