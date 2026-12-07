@@ -1,6 +1,6 @@
 /* McKimm Pivot — Service Worker
    Offline-first caching for the single-file app. */
-const CACHE = "mckimm-pivot-v72";
+const CACHE = "mckimm-pivot-v73";
 const APP_SHELL = [
   "./",
   "./McKimm-Pivot.html",
@@ -19,7 +19,12 @@ self.addEventListener("install", e => {
       console.warn("Some cache adds failed:", err);
     }))
   );
-  self.skipWaiting();
+  /* 8 Dec 2026: McKimm Pivot (sw.js) and McKimm Field (sw-field.js) share one service-worker slot on this site. If both apps were open
+     in the same browser, each one took the slot from the other, the page reloaded, and they kept doing it every second. A new worker
+     now only takes over straight away when it is an update of the one already running; if the other app's worker is running it waits
+     its turn (it takes over later, when the apps are closed), so the two no longer fight. */
+  const running = self.registration && self.registration.active;
+  if (!running || running.scriptURL === self.location.href) self.skipWaiting();
 });
 
 self.addEventListener("activate", e => {
