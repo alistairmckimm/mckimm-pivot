@@ -892,7 +892,7 @@
       return `<details ${open ? "open" : ""} style="border-top:1px solid var(--line,#e5e7eb);padding:8px 0"><summary style="cursor:pointer;display:flex;flex-wrap:wrap;gap:8px;align-items:baseline"><strong style="font-size:14px">${esc(P.title)}</strong>${head}</summary>
         <div class="list" style="overflow:auto;margin-top:6px"><table><tbody>${rows}</tbody></table></div></details>`;
     }).join("");
-    return `<div class="card" id="mck-roadmap" style="margin-bottom:14px;padding:14px 16px;border-left:4px solid ${S.stage === "Ready to work" ? OKC : BADC}">
+    return `<div class="card" id="mck-roadmap" style="margin-bottom:14px;scroll-margin-top:56px;padding:14px 16px;border-left:4px solid ${S.stage === "Ready to work" ? OKC : BADC}">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:baseline"><h3 style="margin:0;font-size:17px">🗺 Job roadmap${opts.title ? ": " + esc(p) : ""}</h3><span style="font-size:13px;font-weight:600">${esc(S.stage)} · ${S.doneN} of ${S.totalN} one-off items done</span></div>
       <div style="height:8px;background:#e5e7eb;border-radius:4px;margin:8px 0 2px;overflow:hidden"><div style="height:100%;width:${pct}%;background:${OKC}"></div></div>
       ${dates}
@@ -970,9 +970,25 @@
     const recent = fs.slice(0, 40).map(fm => { const t = templateById(fm.templateId) || {}; const title = (fm.data||{})[(t.summary||{}).titleField||""] || ("Form #" + fm.number);
       return `<tr style="cursor:pointer" onclick="nav('form',{id:'${fm.templateId}',formId:'${fm.id}'})"><td>${esc(t.icon||"")} ${esc(t.name||fm.templateId)}</td><td><strong>${esc(title)}</strong></td><td>${esc(fm.workflowColumn||"")}</td><td>${typeof fmtDateTime === "function" ? fmtDateTime(fm.updatedAt||fm.createdAt) : ""}</td></tr>`; }).join("");
     const docs = job ? requirements(job).docs.map(id => `<button class="btn sm" onclick="MCKT.open('${id}')">${esc(((docInfo(id)||{}).title) || (templateById(id)||{}).name || id)}</button>`).join(" ") : "";
+    /* Job page quick view (8 Dec 2026): jump bar, activity and daily reports at the top, so nothing is buried under the roadmap */
+    const lastAct = fm => { const a = arr(fm.activity); return a.length ? a[a.length-1] : null; };
+    const actRows = fs.slice(0, 12).map(fm => { const t = templateById(fm.templateId) || {}; const a = lastAct(fm);
+      const title = (fm.data||{})[(t.summary||{}).titleField||""] || ("Form #" + fm.number);
+      return `<tr style="cursor:pointer" onclick="nav('form',{id:'${fm.templateId}',formId:'${fm.id}'})"><td style="white-space:nowrap">${typeof fmtDateTime === "function" ? fmtDateTime(fm.updatedAt||fm.createdAt) : ""}</td><td>${esc((a && a.who) || fm.createdBy || "")}</td><td>${esc(t.icon||"")} ${esc(t.name||fm.templateId)}</td><td><strong>${esc(title)}</strong></td><td style="color:${MUTED}">${esc((a && a.what) || "")}</td></tr>`; }).join("");
+    const drs = fs.filter(fm => fm.templateId === "MCK-Daily-Report").sort((x, y) => String((y.data||{}).report_date||"").localeCompare(String((x.data||{}).report_date||"")) || (y.updatedAt||0) - (x.updatedAt||0));
+    const drRows = drs.slice(0, 10).map(fm => { const d = fm.data || {}; const sg = Object.keys(d).some(k => /sig/i.test(k) && d[k] && d[k].dataUrl);
+      return `<tr style="cursor:pointer" onclick="nav('form',{id:'${fm.templateId}',formId:'${fm.id}'})"><td style="white-space:nowrap"><strong>${d.report_date && typeof fmtDate === "function" ? esc(fmtDate(d.report_date)) : "no date"}</strong></td><td>${esc(fm.createdBy||"")}</td><td>${esc(fm.workflowColumn||"")}</td><td style="color:${MUTED}">${sg ? "signed" : "not signed"}</td></tr>`; }).join("");
+    const jumpBtn = (id, label) => `<button class="btn sm" onclick="var e=document.getElementById('${id}');if(e)e.scrollIntoView({behavior:'smooth',block:'start'})">${label}</button>`;
+    const jumpBar = `<div style="position:sticky;top:0;z-index:5;background:var(--bg,#f4f6fa);padding:8px 0;margin:0 0 10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span style="font-size:12px;font-weight:600;color:${MUTED};margin-right:4px">Jump to</span>${jumpBtn("mck-activity", "🕑 Activity")}${jumpBtn("mck-daily", "📋 Daily reports (" + drs.length + ")")}${jumpBtn("mck-roadmap", "🗺 Roadmap")}${jumpBtn("mck-templates", "➕ Start a form")}${jumpBtn("mck-forms", "📁 All forms (" + fs.length + ")")}</div>`;
+    const topBlocks = `<div class="card" id="mck-activity" style="margin-bottom:14px;padding:14px 16px;scroll-margin-top:56px"><h3 style="margin:0 0 8px;font-size:16px">🕑 Activity on this job</h3>
+        ${fs.length ? `<div class="list" style="overflow:auto"><table><thead><tr><th>When</th><th>Who</th><th>Form</th><th>Title</th><th>What</th></tr></thead><tbody>${actRows}</tbody></table></div>${fs.length > 12 ? `<p style="font-size:12px;color:${MUTED};margin:6px 0 0">Latest 12 of ${fs.length}. Every form is listed at the bottom of the page.</p>` : ""}` : `<span style="color:${MUTED}">Nothing has been done on this job yet.</span>`}</div>
+      <div class="card" id="mck-daily" style="margin-bottom:14px;padding:14px 16px;scroll-margin-top:56px"><h3 style="margin:0 0 8px;font-size:16px">📋 Daily reports (${drs.length})</h3>
+        ${drs.length ? `<div class="list" style="overflow:auto"><table><thead><tr><th>Date</th><th>By</th><th>Status</th><th>Signed</th></tr></thead><tbody>${drRows}</tbody></table></div>${drs.length > 10 ? `<p style="font-size:12px;color:${MUTED};margin:6px 0 0">Latest 10 of ${drs.length}.</p>` : ""}` : `<span style="color:${MUTED}">No daily reports on this job yet.</span>`}
+        <div style="margin-top:8px"><button class="btn sm primary" onclick="MCK_JOB.startForProject('MCK-Daily-Report')">＋ New daily report for this job</button></div></div>`;
     m.innerHTML = `<div style="max-width:1150px">
       <div class="crumbs"><span>McKimm Civil Pty Ltd</span><span class="sep">›</span><span>Jobs</span></div>
       <h1 style="margin:0 0 10px">📁 ${esc(p)}</h1>
+      ${jumpBar}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
         ${job ? `<button class="btn primary" onclick="nav('form',{id:'${tpl.id}',formId:'${job.id}'})">🚩 Job Start Checklist${signed ? "" : " (not signed yet)"}</button><button class="btn primary" onclick="MCK_JOB.startToolbox('${job.id}')">🗣 Job start toolbox talk</button>`
           : (preset ? `<button class="btn primary" onclick="MCK_JOB.startPreset('${preset}')">🚩 Set up ${esc(PRESETS[preset].label)} (Job Start Checklist)</button>` : `<button class="btn primary" onclick="MCK_JOB.startForProject('${tpl.id}')">🚩 New Job Start Checklist</button>`)}
@@ -983,13 +999,14 @@
         <button class="btn" onclick="openAuditPhotoAnalyzer(STATE.activeFolder)">📷 Photo audit (AI)</button>
       </div>
       ${job ? "" : `<div class="notice notice-info" style="margin-bottom:14px">Set up the Job Start Checklist for this job to tailor the forms below to its plant and tasks and to see the crew sign-offs.</div>`}
+      ${topBlocks}
       ${roadmapCard(p)}
       ${stats}
-      <div class="card" style="margin-bottom:14px;padding:14px 16px"><h3 style="margin:0 0 4px;font-size:16px">Templates for this job</h3><p style="font-size:13px;color:${MUTED};margin:0 0 10px">Tap one to start it with the job already filled in. The number in brackets is how many have been done on this job.</p>${grpHtml}
+      <div class="card" id="mck-templates" style="margin-bottom:14px;padding:14px 16px;scroll-margin-top:56px"><h3 style="margin:0 0 4px;font-size:16px">Templates for this job</h3><p style="font-size:13px;color:${MUTED};margin:0 0 10px">Tap one to start it with the job already filled in. The number in brackets is how many have been done on this job.</p>${grpHtml}
         <details style="margin-top:6px"><summary style="cursor:pointer;font-size:13px">All other templates (${others.length})</summary><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${others.map(t => btn(t.id)).join("")}</div></details></div>
       ${job && signed ? `<div class="card" style="margin-bottom:14px;padding:14px 16px"><h3 style="margin:0 0 8px;font-size:16px">Crew sign-offs for this job</h3>${jobCard(job)}</div>` : ""}
       ${docs ? `<div class="card" style="margin-bottom:14px;padding:14px 16px"><h3 style="margin:0 0 8px;font-size:16px">SOPs and SWMS for this job</h3><div style="display:flex;flex-wrap:wrap;gap:6px">${docs}</div></div>` : ""}
-      <div class="card" style="margin-bottom:14px;padding:14px 16px"><h3 style="margin:0 0 8px;font-size:16px">Forms done on this job (${fs.length})</h3>
+      <div class="card" id="mck-forms" style="margin-bottom:14px;padding:14px 16px;scroll-margin-top:56px"><h3 style="margin:0 0 8px;font-size:16px">Forms done on this job (${fs.length})</h3>
         ${fs.length ? `<div class="list" style="overflow:auto"><table><thead><tr><th>Template</th><th>Title</th><th>Status</th><th>Updated</th></tr></thead><tbody>${recent}</tbody></table></div>` : `<span style="color:${MUTED}">No forms for this job yet.</span>`}</div>
     </div>`;
   }
