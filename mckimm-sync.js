@@ -46,7 +46,7 @@
     if (!ready()) { toast("This phone is not connected yet"); return; }
     const before = pendingCount();
     await flushPendingSyncs();
-    await pullSyncedForms();
+    await pullSyncedForms(true);
     const after = pendingCount();
     toast(after === 0 ? (before ? ("Sent " + before + " form" + (before === 1 ? "" : "s") + " to the office") : "Everything is up to date")
                       : (after + " still waiting" + (STATE.lastSyncError ? " (" + STATE.lastSyncError + ")" : "")));
@@ -95,13 +95,19 @@
       </div>`;
     }
     const last = Math.max(STATE.lastSendOkAt || 0, STATE.lastPullOkAt || 0);
+    const pullAt = STATE.lastPullOkAt || 0;
+    const pullBad = STATE.lastPullError || !pullAt || (Date.now() - pullAt > 5 * 60000);
+    const pullWarn = pullBad ? `<div class="notice notice-warning" style="margin-bottom:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <div style="flex:1;min-width:200px"><h3 style="margin:0">Not receiving updates from the office</h3>
+      <div style="font-size:13px">${esc(STATE.lastPullError || (pullAt ? "Nothing has come in for a while." : "Nothing has come in yet."))} ${pullAt ? "Last received " + hhmm(pullAt) + "." : ""} What you fill in on this phone is safe and still sends.</div></div>
+      <button class="btn primary" onclick="MCK_SYNC.now()">Check now</button></div>` : "";
     if (n > 0) {
-      return `<div class="notice notice-warning" style="margin-bottom:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      return pullWarn + `<div class="notice notice-warning" style="margin-bottom:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <div style="flex:1;min-width:200px"><h3 style="margin:0">${n} form${n === 1 ? "" : "s"} waiting to be sent to the office</h3>
         <div style="font-size:13px">They are safe on this device and send automatically when there is signal.${STATE.lastSyncError ? " Last problem: " + esc(STATE.lastSyncError) : ""}</div></div>
         <button class="btn primary" onclick="MCK_SYNC.now()">Send now</button></div>`;
     }
-    return `<div class="notice notice-info" style="margin-bottom:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    return pullWarn + `<div class="notice notice-info" style="margin-bottom:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       <div style="flex:1;min-width:200px;font-size:13px"><strong>Connected to the office.</strong> Everything has been sent${last ? " (checked " + hhmm(last) + ")" : ""}.</div>
       <button class="btn sm" onclick="MCK_SYNC.now()">Check now</button></div>`;
   }

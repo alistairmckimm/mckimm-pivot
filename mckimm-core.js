@@ -3373,8 +3373,14 @@ async function flushPendingSyncs(){
     SYNC_IN_FLIGHT = false;
   }
 }
-async function pullSyncedForms(){
-  if (!syncReady()) return;
+let PULL_IN_FLIGHT = false, PULL_BACKOFF_UNTIL = 0;
+/* 8 Dec 2026 (v71): one pull at a time, a short wait after a failed pull (so a bad signal does not re-download everything every 15 seconds),
+   the next "since" comes from the server's own clock (a phone clock that is out can no longer skip changes), and the reason a pull
+   failed is kept (STATE.lastPullError) so the status box can say so. force=true (Check now, app resumed, signal back) skips the wait. */
+async function pullSyncedForms(force){
+  if (!syncReady() || PULL_IN_FLIGHT) return;
+  if (force !== true && Date.now() < PULL_BACKOFF_UNTIL) return;
+  PULL_IN_FLIGHT = true;
   try {
     let url;
     const fieldSupervisor = (MCKIMM_APP === "field" && typeof hasFullAccess === "function" && hasFullAccess(STATE.currentUser));
@@ -3390,8 +3396,8 @@ async function pullSyncedForms(){
       url = syncUrl("/sync/list") + "?scope=all&since=" + (STATE.lastSyncPull||0);
     }
     const res = await fetch(url, { headers:{ "Authorization":"Bearer "+STATE.auditWorkerToken.trim() } });
-    if (!res.ok) { STATE.lastSyncError = "Server said " + res.status; return; }
-    STATE.lastPullOkAt = Date.now();
+    if (!res.ok) { STATE.lastSyncError = "Server said " + res.status; STATE.lastPullError = "The office server said " + res.status; PULL_BACKOFF_UNTIL = Date.now() + 45000; return; }
+    STATE.lastPullOkAt = Date.now(); delete STATE.lastPullError;
     const data = await res.json();
     const incoming = Array.isArray(data.forms) ? data.forms : [];
     incoming.forEach(serverForm=>{
@@ -3405,9 +3411,10 @@ async function pullSyncedForms(){
         Object.assign(local, serverForm); delete local._syncPending; local._syncedAt = local.updatedAt || 0;
       }
     });
+    const nextSince = (typeof data.until === "number" && data.until > 0) ? data.until : Date.now();   // the server's clock, not this device's
     if (MCKIMM_APP === "field" && fieldSupervisor){
       STATE.fieldSupAll = true;
-      STATE.fieldSupPull = (data.more && data.until) ? data.until : Date.now();
+      STATE.fieldSupPull = nextSince;
     } else if (MCKIMM_APP === "field"){
       // Coaching-window prune: an operator's own submissions drop out of
       // their own view 24h after creation, once we're sure they're safely
@@ -3421,14 +3428,22 @@ async function pullSyncedForms(){
         return true;   // operators only ever pull their own forms, nothing else to prune
       });
     }
-    STATE.lastSyncPull = (data.more && data.until) ? data.until : Date.now();
+    STATE.lastSyncPull = nextSince;
     persistState();
     if (typeof render === "function") render();
-    if (data.more) setTimeout(pullSyncedForms, 500);
-  } catch(e){ /* offline or Worker unreachable — the next interval will retry */ }
+    if (data.more) setTimeout(() => pullSyncedForms(true), 500);
+  } catch(e){
+    /* offline or Worker unreachable — the next interval will retry, after a short wait */
+    STATE.lastPullError = "No signal, or the office server could not be reached";
+    PULL_BACKOFF_UNTIL = Date.now() + 45000;
+  } finally {
+    PULL_IN_FLIGHT = false;
+  }
 }
 
-window.addEventListener("online", flushPendingSyncs);
+window.addEventListener("online", () => { flushPendingSyncs(); pullSyncedForms(true); });
+/* Phone apps are resumed from the background, not launched: check for new work the moment it is brought back */
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { flushPendingSyncs(); pullSyncedForms(true); } });
 setInterval(()=>{ flushPendingSyncs(); pullSyncedForms(); }, 15000);
 
 /* ---------- Operator access config (who can see which projects/templates) ----------
@@ -4858,7 +4873,7 @@ function renderSettings(){
             ? `Last synced: ${STATE.lastSyncPull ? fmtDateTime(STATE.lastSyncPull) : "never yet"} · ${pendingSyncCount} form${pendingSyncCount===1?"":"s"} waiting to sync · checks for updates automatically every 15 seconds while this is open${MCKIMM_APP==="field" ? " · showing your last 24 hours only" : " · showing every operator, always"}`
             : "Add the proxy URL and App token above to turn on sync (the same two boxes are used for sync and for the photo analysis)."}
         </p>
-        <button class="btn" onclick="pullSyncedForms().then(()=>{flushPendingSyncs();toast('Synced');render();})" ${syncReady()?"":"disabled"}>Sync now</button>
+        <button class="btn" onclick="pullSyncedForms(true).then(()=>{flushPendingSyncs();toast('Synced');render();})" ${syncReady()?"":"disabled"}>Sync now</button>
       </div>
       <h2 class="section-title">Data</h2>
       <p style="color:var(--muted)">All data lives in this browser. Use Backup to save a snapshot to OneDrive; use Restore to load it.</p>

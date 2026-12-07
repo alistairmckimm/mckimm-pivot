@@ -1,6 +1,6 @@
 /* McKimm Pivot — Service Worker
    Offline-first caching for the single-file app. */
-const CACHE = "mckimm-pivot-v70";
+const CACHE = "mckimm-pivot-v71";
 const APP_SHELL = [
   "./",
   "./McKimm-Pivot.html",
