@@ -229,8 +229,18 @@
   function onboardReq(u){ const c = cfgOf(u); return c && Array.isArray(c.requireOnboarding) ? c.requireOnboarding : []; }
   function sopReq(u){ const c = cfgOf(u); return c && Array.isArray(c.requireSops) ? c.requireSops : []; }
   function allReq(u){ return onboardReq(u).concat(sopReq(u)); }
+  /* "Before you start" list (8 Dec 2026): the onboarding documents and job SOPs the gate needs, plus every SOP and SWMS on the person's
+     form list. Only the first group blocks timesheets and daily reports; the rest is a visible to-do on the phone so people can work
+     through it before they start a job. Documents with no signature field cannot be signed, so they are left off. */
+  function todoList(u){
+    const c = cfgOf(u); if (!c) return [];
+    const ids = [].concat(onboardReq(u), sopReq(u), (c.templates || []).filter(id => /^MCK-(SOP|SWMS)-/.test(id)));
+    const seen = {};
+    return ids.filter(id => { if (seen[id]) return false; seen[id] = 1; const t = templateById(id); return !!(t && firstSigId(t)); });
+  }
+  function todoLeft(u){ return leftOf(u, todoList(u)); }
   function recordSops(){
-    const u = STATE.currentUser, req = allReq(u); if (!req.length || !Array.isArray(STATE.forms)) return;
+    const u = STATE.currentUser, req = todoList(u); if (!req.length || !Array.isArray(STATE.forms)) return;
     const L = STATE.sopLedger = STATE.sopLedger || {}; L[u] = L[u] || {};
     req.forEach(tid => {
       const t = templateById(tid), sid = firstSigId(t); if (!sid) return;
@@ -309,6 +319,29 @@
     };
   }
 
+  /* Show the "Before you start" box on the McKimm Field home page. It is attached after the page is drawn, so the Field page itself is not touched. */
+  if (typeof render === "function" && !window.__sopTodoWrapped) {
+    window.__sopTodoWrapped = true;
+    const origRender = render;
+    window.render = function(){
+      const r = origRender.apply(this, arguments);
+      try {
+        if (window.MCKIMM_APP === "field" && route && route.view === "operatorhome" && window.MCK_SOP_TODO) {
+          const m = document.getElementById("main");
+          if (m && !m.querySelector("#mckSopTodo")) {
+            const html = MCK_SOP_TODO();
+            const h1 = m.querySelector("h1.page-title");
+            if (html && h1) {
+              const nxt = h1.nextElementSibling;
+              (nxt && nxt.classList && nxt.classList.contains("notice") ? nxt : h1).insertAdjacentHTML("afterend", `<div id="mckSopTodo">${html}</div>`);
+            }
+          }
+        }
+      } catch(e){}
+      return r;
+    };
+  }
+
   /* a person added from now on starts on the onboarding gate */
   if (typeof saveNewUser === "function") {
     const origNew = saveNewUser;
@@ -329,7 +362,32 @@
       return r;
     };
   }
-  window.MCK_GATE = { sopsLeft, onboardLeft, sopReq, onboardReq, recordSops, DEFAULT_ONBOARDING, TIME_ID };
+  window.MCK_GATE = { sopsLeft, onboardLeft, sopReq, onboardReq, recordSops, todoList, todoLeft, DEFAULT_ONBOARDING, TIME_ID };
+
+  /* The "Before you start" box on the McKimm Field home page (restricted crew only; Al is never shown it) */
+  window.MCK_SOP_TODO = function(){
+    try {
+      if (window.MCKIMM_APP !== "field") return "";
+      const u = STATE.currentUser; if (!cfgOf(u)) return "";
+      recordSops();
+      const all = todoList(u); if (!all.length) return "";
+      const left = todoLeft(u); if (!left.length) return `<div class="notice notice-info" style="margin-bottom:14px;font-size:13px"><strong>Your SOPs and onboarding are all signed</strong> (${all.length} of ${all.length}). Thanks.</div>`;
+      const blocking = allReq(u).length > 0, signed = all.length - left.length, pct = Math.round(signed / all.length * 100);
+      const row = tid => { const t = templateById(tid) || {};
+        return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-top:1px solid rgba(0,0,0,.1)"><span style="font-size:14px;line-height:1.3">${esc(t.icon || "")} ${esc(t.name || tid)}</span><button class="btn sm primary" style="white-space:nowrap" onclick="MCKT.open('${jq(tid)}')">Read &amp; sign</button></div>`; };
+      const first = left.slice(0, 4), rest = left.slice(4);
+      return `<div class="notice ${blocking ? "notice-danger" : "notice-warning"}" style="margin-bottom:14px">
+        <h3 style="margin:0 0 4px">Before you start: ${left.length} document${left.length === 1 ? "" : "s"} to read and sign</h3>
+        <div style="font-size:13px;margin-bottom:8px">${blocking
+          ? "You can't start a timesheet or daily report until the first ones are signed. Start at the top."
+          : "These are the SOPs and safe work procedures for your work. Read each one and sign it before you start on a job. A few minutes now saves time later."}</div>
+        <div style="height:8px;background:rgba(0,0,0,.12);border-radius:4px;overflow:hidden"><div style="height:100%;width:${pct}%;background:#16a34a"></div></div>
+        <div style="font-size:12px;margin:3px 0 4px">${signed} of ${all.length} signed</div>
+        ${first.map(row).join("")}
+        ${rest.length ? `<details style="margin-top:2px"><summary style="cursor:pointer;font-size:13px;font-weight:600;padding:8px 0">Show the other ${rest.length}</summary>${rest.map(row).join("")}</details>` : ""}
+      </div>`;
+    } catch(e){ return ""; }
+  };
 
   /* add "Who can see this job" to the job page (built in mckimm-jobstart.js) */
   try {
