@@ -140,6 +140,7 @@
     return `
       <h1 class="page-title" style="margin-bottom:10px">G'day, ${esc(STATE.currentUser)}</h1>
       ${window.MCK_SYNC ? MCK_SYNC.banner() : ""}
+      ${window.MCK_PRESTART_ALERT ? MCK_PRESTART_ALERT() : ""}
       <div style="font-size:13px;font-weight:600;color:var(--muted);margin:0 0 6px">Which job today?</div>
       ${chipsHtml(sel)}
       ${sel ? tabsHtml(cur) : ""}

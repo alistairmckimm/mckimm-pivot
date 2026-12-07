@@ -3835,6 +3835,7 @@ function renderDashboard(){
     <div class="crumbs"><span>McKimm Civil Pty Ltd</span><span class="sep">›</span><span>${esc(STATE.activeFolder)}</span></div>
     <h1 class="page-title">Dashboard</h1>
 
+    ${window.MCK_PRESTART_ALERT ? MCK_PRESTART_ALERT() : ""}
     ${renderComplianceAlertBanner()}
 
     <div class="stat-grid">

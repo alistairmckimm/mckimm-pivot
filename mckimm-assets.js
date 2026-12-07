@@ -168,6 +168,32 @@ function unitOf(a){ return a.meterType === "km" ? "km" : a.meterType === "hours"
 /* ---------- Work out where an asset is at ---------- */
 function logsFor(a){ return (STATE.forms||[]).filter(f => f.templateId==="MCK-Maint-Log" && assetIdOf(f.data && f.data.mm_asset) === a.id); }
 function logDate(f){ return (f.data && f.data.mm_date) || new Date(f.createdAt||0).toISOString().slice(0,10); }
+
+/* ---------- Faults raised on a pre-start (added 7 Dec 2026) ----------
+   Al: when a pre-start is done and anything is raised, it has to show straight away, not wait for someone to log a
+   maintenance record. A pre-start counts as raising something when it has fault notes or any "No" (non-compliant) answer.
+   It stays open until a Repair or "Safe to use" maintenance record, signed off by the right person, is made after it. */
+const PRE_DAYS = 30;
+function preIssueBits(f){
+  const t = templateById(f.templateId), d = f.data || {}, bits = [];
+  const note = String(d.fault_notes || "").trim();
+  if (note) bits.push(note);
+  if (t) (t.sections || []).forEach(s => (s.fields || []).forEach(fl => {
+    if (fl.type !== "chips") return;
+    const o = fl.options || [], v = d[fl.id];
+    const failed = (o.indexOf("Yes") > -1 && o.indexOf("No") > -1 && v === "No") || (o.indexOf("Pass") > -1 && o.indexOf("Fail") > -1 && v === "Fail");
+    if (failed) bits.push(String(fl.label || fl.id).replace(/^[\d.]+\s*/, "") + ": " + v);
+  }));
+  return bits;
+}
+function preIssues(a){
+  if (!a.psm) return [];
+  const cutoff = Date.now() - PRE_DAYS * dayMs, logs = logsFor(a);
+  return (STATE.forms || []).filter(f => f.templateId === a.psm && (f.createdAt || 0) >= cutoff)
+    .map(f => ({ f, bits: preIssueBits(f) })).filter(x => x.bits.length)
+    .filter(x => !logs.some(l => (hasKind(l, "Repair") || (l.data && l.data.mm_after === "Safe to use")) && signedOff(l) && sigOk(l) && (l.createdAt || 0) > (x.f.createdAt || 0)))
+    .sort((x, y) => (y.f.createdAt || 0) - (x.f.createdAt || 0));
+}
 const hasSig = (f, k) => !!(f.data && f.data[k] && f.data[k].dataUrl);
 function levelOf(f){
   const d = (f && f.data) || {}, ks = kindsOf(f);
@@ -273,7 +299,9 @@ function assess(a){
   const lastFix = logs.find(f => hasKind(f, "Repair") || kindsOf(f).some(isSvc));
   const problems = logs.filter(f => hasKind(f, "Problem found") && (!lastFix || logDate(f) > logDate(lastFix) || (logDate(f) === logDate(lastFix) && (f.createdAt||0) > (lastFix.createdAt||0))));
   const lastSigned = logs.find(signedOff);
-  return { logs, reading, readingDate, unit:u, lastSvcMeter, lastSvcDate, items, worst, use, useWhy, awaiting, problems, lastSigned };
+  const preIss = preIssues(a);
+  if (use === "ok" && preIss.length){ use = "attn"; useWhy = "Fault raised on pre-start " + niceDate(preIss[0].f.data.inspection_date || new Date(preIss[0].f.createdAt||0).toISOString().slice(0,10)); }
+  return { logs, reading, readingDate, unit:u, lastSvcMeter, lastSvcDate, items, worst, use, useWhy, awaiting, problems, lastSigned, preIss };
 }
 
 /* ---------- The older "Machinery and Vehicle Maintenance Report" listed only the 7 pre-start machines
@@ -912,6 +940,7 @@ function attentionList(){
     const s = assess(a);
     if (s.use === "out") out.push({ rank:0, a, tag:pill("Do not use","overdue"), text:s.useWhy });
     s.items.filter(i => i.state === "overdue" || i.state === "soon").forEach(i => out.push({ rank: i.state==="overdue"?1:3, a, tag:pill(i.state==="overdue"?"Overdue":"Due soon", i.state), text:i.text }));
+    s.preIss.forEach(x => out.push({ rank:1, a, pre:x, tag:pill("Raised on pre-start","overdue"), text:x.bits.join("; ").slice(0,140) + " (" + (x.f.data.operator || x.f.createdBy || "") + ", " + niceDate(x.f.data.inspection_date || new Date(x.f.createdAt||0).toISOString().slice(0,10)) + ")" + (s.problems.length ? " · maintenance record started" : ""), fid:x.f.id }));
     s.problems.forEach(f => out.push({ rank:2, a, tag:pill("Problem","soon"), text:(f.data.mm_what||"").slice(0,110) + " (" + niceDate(logDate(f)) + ")", fid:f.id }));
     s.awaiting.forEach(f => out.push({ rank:4, a, tag:pill("Needs sign-off","setup"), text:kindText(f) + ": " + (f.data.mm_what||"").slice(0,100) + " (" + niceDate(logDate(f)) + ")", fid:f.id }));
   });
@@ -966,6 +995,27 @@ function renderDetail(m, id){
 }
 
 window.MCK_RENDER_ASSETS = function(m){ const r = UI.selected ? renderDetail(m, UI.selected) : renderRegister(m); setTimeout(updateBadge, 0); return r; };
+
+/* ---------- Red card for the Dashboard (desktop) and the Field home: every fault raised on a pre-start that is still open ---------- */
+window.MCK_PRESTART_ALERT = function(){
+  try {
+    const items = attentionList().filter(x => x.pre);
+    if (!items.length) return "";
+    const rows = items.map(x => {
+      const f = x.pre.f, d = f.data || {}, photos = (d.fault_photos || []).filter(p => typeof p === "string" && p.indexOf("data:image") === 0).slice(0, 4);
+      const when = niceDate(d.inspection_date || new Date(f.createdAt||0).toISOString().slice(0,10));
+      const rec = (assess(x.a).problems || [])[0];
+      return `<div style="padding:10px 0;border-top:1px solid var(--line)">
+        <div><strong>${esc(x.a.id)} ${esc(x.a.name)}</strong> ${pill("Open","overdue")}</div>
+        <div style="margin:4px 0">${esc(x.pre.bits.join("; "))}</div>
+        <div style="font-size:12px;color:var(--muted)">Raised by ${esc(d.operator || f.createdBy || "")} on the pre-start, ${esc(when)}${d.project_location ? " · " + esc(d.project_location) : ""}${rec ? " · maintenance record started" : " · no maintenance record yet"}</div>
+        ${photos.length ? `<div class="photo-strip" style="display:flex;gap:6px;margin:6px 0">${photos.map(p => `<img src="${p}" style="height:64px;border-radius:6px;cursor:pointer" alt="Fault photo">`).join("")}</div>` : ""}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button class="btn sm" onclick="MCKA.openForm('${esc(f.id)}')">Open the pre-start</button>${rec ? `<button class="btn sm" onclick="MCKA.openForm('${esc(rec.id)}')">Open the maintenance record</button>` : `<button class="btn sm primary" onclick="MCKA.log('${esc(x.a.id)}','Problem found')">Start a maintenance record</button>`}</div>
+      </div>`;
+    }).join("");
+    return `<div class="card" style="margin-bottom:14px;padding:14px 16px;border-left:6px solid #c0392b"><h3 style="margin:0 0 4px;font-size:16px">⚠ Raised on pre-starts (${items.length})</h3><div style="font-size:13px;color:var(--muted)">Stays here until a repair is signed off.</div>${rows}</div>`;
+  } catch(e){ console.error("prestart alert", e); return ""; }
+};
 
 /* ---------- Badge on the desktop sidebar ---------- */
 function updateBadge(){
